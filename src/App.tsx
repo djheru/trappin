@@ -1,0 +1,110 @@
+import { Suspense, lazy, useState } from 'react';
+import { createLocalClient } from './client/local';
+import type { GameClient, NewGameChoices } from './client/types';
+import { CONFIG, type PublicGameState } from './engine';
+import { amplifyOutputs } from './outputs';
+import { GameScreen } from './ui/Game';
+import { Scores } from './ui/Scores';
+import { Setup } from './ui/Setup';
+import { Title } from './ui/Title';
+
+const Online = lazy(() => import('./Online'));
+
+type Stage = 'title' | 'signin' | 'loading' | 'setup' | 'game';
+
+export function App() {
+  const [stage, setStage] = useState<Stage>('title');
+  const [showScores, setShowScores] = useState(false);
+  const [client, setClient] = useState<GameClient | null>(null);
+  const [signOut, setSignOut] = useState<(() => void) | null>(null);
+  const [game, setGame] = useState<PublicGameState | null>(null);
+  const [gameNumber, setGameNumber] = useState(0);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const enter = async (next: GameClient, leave: (() => void) | null) => {
+    setClient(next);
+    setSignOut(() => leave);
+    setStage('loading');
+    const saved = await next.resume().catch(() => null);
+    setGame(saved);
+    setStage(saved ? 'game' : 'setup');
+  };
+
+  const start = async (choices: NewGameChoices) => {
+    if (!client) return;
+    setBusy(true);
+    setProblem(null);
+    const result = await client.start(choices);
+    setBusy(false);
+    if (!result.ok) {
+      setProblem(result.message);
+      return;
+    }
+    setGame(result.game);
+    setGameNumber((count) => count + 1);
+    setStage('game');
+  };
+
+  const leave = () => {
+    signOut?.();
+    setClient(null);
+    setSignOut(null);
+    setGame(null);
+    setProblem(null);
+    setShowScores(false);
+    setStage('title');
+  };
+
+  if (showScores && client) {
+    return (
+      <Scores
+        client={client}
+        firstLength={game?.maxDays ?? CONFIG.defaultDays}
+        onBack={() => setShowScores(false)}
+      />
+    );
+  }
+
+  switch (stage) {
+    case 'title':
+      return (
+        <Title
+          onlineAvailable={amplifyOutputs !== undefined}
+          onGuest={() => void enter(createLocalClient(), null)}
+          onSignIn={() => setStage('signin')}
+        />
+      );
+    case 'signin':
+      return (
+        <Suspense fallback={<p className="m-0 p-[2ch] text-good">Loading</p>}>
+          <Online onReady={(next, out) => void enter(next, out)} onBack={() => setStage('title')} />
+        </Suspense>
+      );
+    case 'setup':
+      return client ? (
+        <Setup
+          client={client}
+          problem={problem}
+          busy={busy}
+          onStart={(choices) => void start(choices)}
+          onScores={() => setShowScores(true)}
+          onLeave={leave}
+        />
+      ) : null;
+    case 'game':
+      return client && game ? (
+        <GameScreen
+          key={gameNumber}
+          client={client}
+          game={game}
+          onGame={setGame}
+          onScores={() => setShowScores(true)}
+          onNewGame={() => setStage('setup')}
+          onLeave={leave}
+        />
+      ) : null;
+    default:
+      return <p className="m-0 p-[2ch] text-good">Loading</p>;
+  }
+}

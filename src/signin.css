@@ -1,0 +1,87 @@
+/*
+  The sign-in form comes from the Amplify library. These values restyle it
+  as a dialog window of the game. This file loads only with the sign-in screen.
+  The values must be on the root element, because the library computes its
+  component values there.
+*/
+:root {
+  --amplify-fonts-default-variable: var(--font-terminal);
+  --amplify-fonts-default-static: var(--font-terminal);
+  --amplify-font-sizes-small: 1rem;
+  --amplify-font-sizes-medium: 1rem;
+  --amplify-font-sizes-large: 1rem;
+  --amplify-radii-small: 0;
+  --amplify-radii-medium: 0;
+  --amplify-radii-large: 0;
+  --amplify-colors-background-primary: var(--color-bar);
+  --amplify-colors-background-secondary: var(--color-bar);
+  --amplify-colors-font-primary: var(--color-bright);
+  --amplify-colors-font-secondary: var(--color-text);
+  --amplify-colors-font-tertiary: var(--color-text);
+  --amplify-colors-font-interactive: var(--color-key);
+  --amplify-colors-font-hover: var(--color-cash);
+  --amplify-colors-font-focus: var(--color-cash);
+  --amplify-colors-font-active: var(--color-cash);
+  --amplify-colors-font-error: var(--color-cash);
+  --amplify-colors-border-primary: var(--color-text);
+  --amplify-colors-border-secondary: var(--color-text);
+  --amplify-colors-border-focus: var(--color-cash);
+  --amplify-colors-primary-10: var(--color-bar);
+  --amplify-colors-primary-20: var(--color-bar);
+  --amplify-colors-primary-80: var(--color-text);
+  --amplify-colors-primary-90: var(--color-bright);
+  --amplify-colors-primary-100: var(--color-bright);
+  --amplify-components-button-primary-color: var(--color-ink);
+  --amplify-components-button-primary-hover-color: var(--color-ink);
+  --amplify-components-button-primary-focus-color: var(--color-ink);
+  --amplify-components-button-primary-active-color: var(--color-ink);
+  --amplify-components-button-font-weight: 400;
+  --amplify-components-fieldcontrol-color: var(--color-cash);
+  --amplify-components-fieldcontrol-focus-box-shadow: none;
+  --amplify-components-tabs-item-color: var(--color-text);
+  --amplify-components-tabs-item-active-color: var(--color-cash);
+  --amplify-components-tabs-item-active-border-color: var(--color-cash);
+  --amplify-components-tabs-item-hover-color: var(--color-bright);
+  --amplify-components-tabs-item-font-weight: 400;
+  --amplify-components-authenticator-router-border-width: 6px;
+  --amplify-components-authenticator-router-border-style: double;
+  --amplify-components-authenticator-router-border-color: var(--color-bright);
+  --amplify-components-authenticator-router-box-shadow: 1ch 0.6em 0 var(--color-ink);
+  --amplify-components-authenticator-container-width-max: 44ch;
+  --amplify-colors-font-disabled: #7f7fd4;
+  --amplify-colors-background-disabled: var(--color-bar);
+  --amplify-colors-neutral-10: var(--color-bar);
+  --amplify-colors-neutral-20: var(--color-bar);
+  --amplify-colors-neutral-40: var(--color-text);
+  --amplify-colors-neutral-60: var(--color-text);
+  --amplify-colors-neutral-80: var(--color-bright);
+  --amplify-colors-neutral-90: var(--color-bright);
+  --amplify-colors-neutral-100: var(--color-bright);
+  --amplify-colors-overlay-10: transparent;
+  --amplify-colors-primary-40: var(--color-text);
+  --amplify-colors-primary-60: var(--color-text);
+  --amplify-components-button-hover-background-color: var(--color-text);
+  --amplify-components-button-hover-color: var(--color-ink);
+  --amplify-components-button-focus-background-color: var(--color-text);
+  --amplify-components-button-focus-color: var(--color-ink);
+  --amplify-components-button-link-hover-background-color: var(--color-text);
+  --amplify-components-button-link-hover-color: var(--color-ink);
+  --amplify-components-button-link-focus-background-color: var(--color-text);
+  --amplify-components-button-link-focus-color: var(--color-ink);
+  --amplify-components-button-link-focus-box-shadow: none;
+  --amplify-components-button-primary-focus-box-shadow: none;
+  --amplify-components-button-focus-box-shadow: none;
+  --amplify-components-tabs-item-active-background-color: var(--color-bar);
+  --amplify-components-tabs-item-hover-background-color: var(--color-bar);
+  --amplify-components-tabs-item-focus-color: var(--color-cash);
+}
+
+[data-amplify-authenticator] input {
+  background: var(--color-ink);
+  caret-color: var(--color-cash);
+}
+
+[data-amplify-authenticator] ::placeholder {
+  color: #8a8a8a;
+  opacity: 1;
+}
