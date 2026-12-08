@@ -1,0 +1,28 @@
+# This file overrides the build settings in the Amplify console.
+#
+# The backend build runs `npm install`. It does not run `npm ci`.
+# Reason: @aws-amplify/data-construct@1.17.10 and @aws-amplify/graphql-api-construct@1.22.5
+# bundle @opentelemetry/resources@2.0.0 and @opentelemetry/sdk-trace-base@2.0.0.
+# Those packages require @opentelemetry/core@2.0.0. The bundle contains @opentelemetry/core@2.8.0.
+# `npm ci` rejects each lock file that contains this bundle.
+# `npm install` installs the versions in package-lock.json and does not make this check.
+# Change the command back to `npm ci` after AWS releases a corrected bundle.
+version: 1
+backend:
+  phases:
+    build:
+      commands:
+        - npm install --cache .npm --prefer-offline
+        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+frontend:
+  phases:
+    build:
+      commands:
+        - npm run build
+  artifacts:
+    baseDirectory: dist
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - .npm/**/*
