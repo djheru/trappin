@@ -93,7 +93,7 @@ export function Setup({ client, problem, busy, onStart, onScores, onLeave }: Set
         )}
         <div className="flex-1" />
       </form>
-      <nav className="bar sticky bottom-0 flex flex-wrap gap-x-[1ch]" aria-label="Commands">
+      <nav className="bar key-bar" aria-label="Commands">
         <Command hotkey="Enter" label={busy ? 'Working' : 'Start game'} onPress={() => start()} disabled={busy} />
         <Command hotkey="H" label="Scores" onPress={onScores} />
         <Command hotkey="Esc" label="Leave" onPress={onLeave} />

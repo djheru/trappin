@@ -90,7 +90,7 @@ export function Scores({ client, firstLength, onBack }: ScoresProps) {
           </div>
         )}
       </main>
-      <nav className="bar sticky bottom-0 flex flex-wrap gap-x-[1ch]" aria-label="Commands">
+      <nav className="bar key-bar" aria-label="Commands">
         {lengths.map((days, index) => (
           <Command key={days} hotkey={String(index + 1)} label={`${days} days`} onPress={() => setMaxDays(days)} />
         ))}

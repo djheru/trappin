@@ -21,12 +21,38 @@
 }
 
 @layer base {
+  :root {
+    /* The line height of all text, as a multiple of the type size. */
+    --line: 1.15;
+    /* Height of a button on a touch screen. This is 44px at the phone type size. */
+    --tap: 2.1rem;
+    /* Height of a row that the player can pick on a touch screen. */
+    --tap-row: 1.7rem;
+    /*
+      Black space between the screen and the edge of the display, like the
+      border around the picture on a CRT. A touch device sets this below,
+      because the round corners of a phone display hide the edge.
+    */
+    --overscan: 0px;
+    /* The space on each side. A notch or a home indicator can make it larger. */
+    --edge-top: max(var(--overscan), env(safe-area-inset-top, 0px));
+    --edge-right: max(var(--overscan), env(safe-area-inset-right, 0px));
+    --edge-bottom: max(var(--overscan), env(safe-area-inset-bottom, 0px));
+    --edge-left: max(var(--overscan), env(safe-area-inset-left, 0px));
+  }
+
+  @media (pointer: coarse) {
+    :root {
+      --overscan: 0.6rem;
+    }
+  }
+
   html {
     background: var(--color-ink);
     color: var(--color-text);
     font-family: var(--font-terminal);
-    font-size: clamp(19px, 1.1vw + 14px, 25px);
-    line-height: 1.15;
+    font-size: clamp(21px, 1.1vw + 14px, 25px);
+    line-height: var(--line);
     font-variant-ligatures: none;
     -webkit-font-smoothing: none;
     font-smooth: never;
@@ -65,11 +91,12 @@
 }
 
 @layer components {
-  /* The 80-column screen. */
+  /* The 80-column screen, with the space around it. */
   .screen {
-    width: min(100%, 82ch);
+    width: min(100%, calc(82ch + var(--edge-left) + var(--edge-right)));
     min-height: 100dvh;
     margin-inline: auto;
+    padding: var(--edge-top) var(--edge-right) var(--edge-bottom) var(--edge-left);
     display: flex;
     flex-direction: column;
   }
@@ -78,6 +105,26 @@
     background: var(--color-bar);
     color: var(--color-bright);
     padding: 0.1em 1ch;
+  }
+
+  /* The key bar at the bottom of a screen. It stays in view above the bottom space. */
+  .key-bar {
+    position: sticky;
+    bottom: var(--edge-bottom);
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 1ch;
+    /* Covers text that scrolls through the space under the bar. */
+    box-shadow: 0 var(--edge-bottom) 0 var(--color-ink);
+  }
+
+  /*
+    The end of the news list. The page scrolls to show it after each action.
+    The key bar covers the bottom of the view. This margin is taller than the
+    key bar, so the newest message stops above the bar and not behind it.
+  */
+  .log-end {
+    scroll-margin-bottom: calc(3 * var(--tap) + var(--edge-bottom) + 2em);
   }
 
   .panel {
@@ -99,20 +146,24 @@
     margin: 0;
   }
 
-  /* One command in a key bar: the key in cyan, then the name. */
+  /*
+    One command in a key bar: the key in cyan, then the name.
+    A name that is wider than the screen continues on the next line.
+  */
   .command {
     display: inline-flex;
     align-items: baseline;
     gap: 0.5ch;
+    max-width: 100%;
     padding: 0.15em 0.75ch;
     background: transparent;
     border: 0;
     color: var(--color-bright);
-    white-space: nowrap;
     text-align: left;
   }
 
   .command-key {
+    flex: none;
     color: var(--color-key);
   }
 
@@ -173,14 +224,15 @@
     z-index: 10;
     display: grid;
     place-items: center;
-    padding: 1ch;
+    padding: max(1ch, var(--edge-top)) max(1ch, var(--edge-right)) max(1ch, var(--edge-bottom))
+      max(1ch, var(--edge-left));
     background: rgb(0 0 0 / 0.72);
   }
 
   /* A dialog window: blue, double white border, hard black shadow. */
   .window {
     width: min(100%, 46ch);
-    max-height: calc(100dvh - 2em);
+    max-height: calc(100dvh - 2em - var(--edge-top) - var(--edge-bottom));
     overflow-y: auto;
     background: var(--color-bar);
     color: var(--color-bright);
@@ -230,6 +282,31 @@
     line-height: 0.82;
     color: var(--color-cash);
     text-shadow: 0.06em 0.06em 0 var(--color-bar);
+  }
+
+  /*
+    A finger needs a larger target than a mouse pointer. On a touch screen,
+    buttons, rows, and fields get more space above and below the text.
+    The space is the target height minus the height of one line of text.
+  */
+  @media (pointer: coarse) {
+    .command {
+      padding-block: calc((var(--tap) - var(--line) * 1em) / 2);
+    }
+
+    /* The keys touch each other, so nine keys fit in two rows on a small phone. */
+    .key-bar {
+      column-gap: 0;
+      padding-inline: 0.25ch;
+    }
+
+    .pick {
+      padding-block: calc((var(--tap-row) - var(--line) * 1em) / 2);
+    }
+
+    .field {
+      padding-block: calc((var(--tap) - var(--line) * 1em) / 2);
+    }
   }
 }
 

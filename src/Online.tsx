@@ -73,7 +73,7 @@ export default function Online({ onReady, onBack }: OnlineProps) {
           }
         </Authenticator>
       </main>
-      <nav className="bar sticky bottom-0" aria-label="Commands">
+      <nav className="bar key-bar" aria-label="Commands">
         <Command hotkey="Esc" label="Back" onPress={onBack} />
       </nav>
     </div>

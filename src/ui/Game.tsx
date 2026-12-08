@@ -207,7 +207,7 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
                 <Cursor />
               </p>
             )}
-            <div ref={logEnd} />
+            <div ref={logEnd} className="log-end" />
           </div>
         </Panel>
 
@@ -223,7 +223,7 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
         )}
       </main>
 
-      <nav className="bar sticky bottom-0 flex flex-wrap gap-x-[1ch]" aria-label="Commands">
+      <nav className="bar key-bar" aria-label="Commands">
         {active ? (
           <>
             <Command hotkey="B" label="Buy" onPress={open({ kind: 'trade', mode: 'buy' })} disabled={!free} />
