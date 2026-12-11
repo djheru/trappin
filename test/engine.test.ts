@@ -6,9 +6,13 @@ import {
   GameError,
   applyAction,
   createGame,
+  daysInCity,
   freeSpace,
   isAtBank,
   nextRandom,
+  policeChance,
+  policeChanceOfNextMove,
+  priceSwingChances,
   rankScores,
   score,
   toPublicView,
@@ -389,6 +393,126 @@ describe('police', () => {
   });
 });
 
+describe('police heat', () => {
+  /** The chance of police on a district move before this rule existed. */
+  const OLD_MOVE_CHANCE = 0.07;
+  const fullHeat = CONFIG.policeDaysToFullHeat;
+  /** A player with an empty coat who arrived in the city the given number of days ago. */
+  const after = (days: number, overrides: Partial<GameState> = {}): GameState =>
+    fixedState({ day: 20, cityArrivalDay: 20 - days, ...overrides });
+
+  it('counts the days in a city from the day of arrival', () => {
+    let game = createGame({ seed: 11 });
+    expect(daysInCity(game)).toBe(0);
+    for (const [index, districtId] of ['brooklyn', 'queens', 'manhattan'].entries()) {
+      if (game.pending?.kind === 'police') game = applyAction(game, { type: 'surrender' });
+      if (game.pending) game = applyAction(game, { type: 'declineOffer' });
+      game = applyAction(game, { type: 'move', districtId });
+      expect(daysInCity(game)).toBe(index + 1);
+    }
+  });
+
+  it('starts the count again when the player travels to a different city', () => {
+    const arrived = applyAction(after(9), { type: 'travel', cityId: 'chicago' });
+    expect(arrived.cityId).toBe('chicago');
+    expect(arrived.cityArrivalDay).toBe(arrived.day);
+    expect(daysInCity(arrived)).toBe(0);
+  });
+
+  it('is a little less likely than before on arrival in a city', () => {
+    expect(policeChance(after(0))).toBeCloseTo(CONFIG.policeChanceOnArrivalInCity);
+    expect(policeChance(after(0))).toBeLessThan(OLD_MOVE_CHANCE);
+    expect(policeChance(after(0))).toBeGreaterThan(0);
+  });
+
+  it('grows each day in the city, slowly at first and then quickly', () => {
+    for (let days = 1; days <= fullHeat; days += 1) {
+      expect(policeChance(after(days))).toBeGreaterThan(policeChance(after(days - 1)));
+    }
+    const half = Math.floor(fullHeat / 2);
+    const firstHalf = policeChance(after(half)) - policeChance(after(0));
+    const secondHalf = policeChance(after(fullHeat)) - policeChance(after(half));
+    expect(firstHalf).toBeLessThan(secondHalf / 2);
+  });
+
+  it('brings police on every move after the full number of days', () => {
+    expect(CONFIG.policeDaysToFullHeat).toBe(14);
+    for (const days of [fullHeat, fullHeat + 1, fullHeat + 30]) {
+      expect(policeChance(after(days))).toBe(1);
+    }
+  });
+
+  it('adds the load of the coat, and is never more than 1', () => {
+    const full = { inventory: { weed: 100 }, capacity: 100 };
+    const halfFull = { inventory: { weed: 50 }, capacity: 100 };
+    expect(policeChance(after(3, full))).toBeCloseTo(
+      policeChance(after(3)) + CONFIG.policeChanceAddedWhenFullyLoaded,
+    );
+    expect(policeChance(after(3, halfFull))).toBeCloseTo(
+      policeChance(after(3)) + CONFIG.policeChanceAddedWhenFullyLoaded / 2,
+    );
+    expect(policeChance(after(fullHeat, full))).toBe(1);
+  });
+
+  it('shows the chance for the next move, which is one day later', () => {
+    expect(policeChanceOfNextMove(after(5))).toBe(policeChance(after(6)));
+  });
+
+  it('stops the player at those rates on arrival in a district', () => {
+    const MOVES = 4000;
+    const TOLERANCE = 0.25;
+    for (const days of [1, 8, 11, fullHeat]) {
+      let stops = 0;
+      for (let seed = 1; seed <= MOVES; seed += 1) {
+        // The move takes one day, so the player arrives with the given number of days in the city.
+        const moved = applyAction(after(days - 1, { randomState: seed }), {
+          type: 'move',
+          districtId: 'brooklyn',
+        });
+        expect(daysInCity(moved)).toBe(days);
+        if (moved.pending?.kind === 'police') stops += 1;
+      }
+      const expected = policeChance(after(days));
+      expect(stops / MOVES).toBeGreaterThanOrEqual(expected * (1 - TOLERANCE));
+      expect(stops / MOVES).toBeLessThanOrEqual(Math.min(1, expected * (1 + TOLERANCE)));
+    }
+  });
+
+  it('uses the low chance of a new city on arrival from a city where the heat was full', () => {
+    const MOVES = 4000;
+    const TOLERANCE = 0.25;
+    let stops = 0;
+    for (let seed = 1; seed <= MOVES; seed += 1) {
+      const arrived = applyAction(after(fullHeat, { randomState: seed }), {
+        type: 'travel',
+        cityId: 'chicago',
+      });
+      if (arrived.pending?.kind === 'police') stops += 1;
+    }
+    const expected = CONFIG.policeChanceOnArrivalInCity;
+    expect(stops / MOVES).toBeGreaterThan(expected * (1 - TOLERANCE));
+    expect(stops / MOVES).toBeLessThan(expected * (1 + TOLERANCE));
+  });
+
+  it('treats a game that was saved before this rule as an arrival today', () => {
+    const { cityArrivalDay: _removed, ...saved } = fixedState({ day: 10 });
+    expect(daysInCity(saved)).toBe(0);
+    expect(policeChanceOfNextMove(saved)).toBeLessThan(OLD_MOVE_CHANCE);
+
+    const moved = applyAction(saved, { type: 'move', districtId: 'brooklyn' });
+    expect(moved.cityArrivalDay).toBe(10);
+    expect(daysInCity(moved)).toBe(1);
+
+    const bought = applyAction({ ...saved, pending: null }, { type: 'buy', drug: 'ludes', quantity: 1 });
+    expect(bought.cityArrivalDay).toBe(10);
+  });
+
+  it('keeps the day of arrival in the public view, for the heat on the screen', () => {
+    const view = toPublicView(after(4));
+    expect(daysInCity(view)).toBe(4);
+  });
+});
+
 describe('public view', () => {
   it('hides the seed and the random state', () => {
     const view = toPublicView(createGame({ seed: 5 }));
@@ -485,6 +609,118 @@ describe('complete games played by a simple automatic player', () => {
     expect(outcomes.finished).toBeGreaterThan(0);
     expect(citiesVisited.size).toBe(CITIES.length);
   }, 60_000);
+});
+
+describe('price spikes and crashes', () => {
+  const volatile: readonly DrugId[] = CONFIG.volatileProducts;
+  const usual = DRUGS.map((drug) => drug.id).filter((id) => !volatile.includes(id));
+  const days = CONFIG.defaultDays;
+  /** The first day on which a crash is no more likely than at the end of the game. */
+  const firstUsualDay = Math.ceil(1 + (days - 1) * CONFIG.earlyCrashPeriodFraction);
+
+  it('uses the base chances for a usual product after the early period', () => {
+    for (const id of usual) {
+      for (const day of [firstUsualDay, days]) {
+        const chances = priceSwingChances(id, day, days);
+        expect(chances.spike).toBeCloseTo(CONFIG.chancePriceSpike);
+        expect(chances.crash).toBeCloseTo(CONFIG.chancePriceCrash);
+      }
+    }
+  });
+
+  it('gives cocaine, acid, and weed more spikes and more crashes than the other products', () => {
+    expect([...volatile].sort()).toEqual(['acid', 'cocaine', 'weed']);
+    expect(CONFIG.volatileChanceMultiplier).toBeGreaterThan(1);
+    for (const day of [1, 2, firstUsualDay, days]) {
+      const base = priceSwingChances(usual[0], day, days);
+      for (const id of volatile) {
+        const chances = priceSwingChances(id, day, days);
+        expect(chances.spike).toBeCloseTo(base.spike * CONFIG.volatileChanceMultiplier);
+        expect(chances.crash).toBeCloseTo(base.crash * CONFIG.volatileChanceMultiplier);
+      }
+    }
+  });
+
+  it('makes a crash most likely on day 1, then less likely each day of the early period', () => {
+    expect(CONFIG.crashChanceMultiplierOnDayOne).toBeGreaterThan(1);
+    for (const id of [usual[0], volatile[0]]) {
+      const late = priceSwingChances(id, days, days).crash;
+      expect(priceSwingChances(id, 1, days).crash).toBeCloseTo(
+        late * CONFIG.crashChanceMultiplierOnDayOne,
+      );
+      for (let day = 2; day <= firstUsualDay; day += 1) {
+        expect(priceSwingChances(id, day, days).crash).toBeLessThan(
+          priceSwingChances(id, day - 1, days).crash,
+        );
+      }
+      for (let day = firstUsualDay; day <= days; day += 1) {
+        expect(priceSwingChances(id, day, days).crash).toBeCloseTo(late);
+      }
+    }
+  });
+
+  it('does not change the spike chance during the game', () => {
+    for (const id of [usual[0], volatile[0]]) {
+      const first = priceSwingChances(id, 1, days).spike;
+      for (let day = 2; day <= days; day += 1) {
+        expect(priceSwingChances(id, day, days).spike).toBe(first);
+      }
+    }
+  });
+
+  it('keeps the chances valid for every product, day, and game length', () => {
+    for (const maxDays of [CONFIG.minimumDays, 30, 60, 90, CONFIG.maximumDays]) {
+      for (let day = 1; day <= maxDays; day += 1) {
+        for (const drug of DRUGS) {
+          const chances = priceSwingChances(drug.id, day, maxDays);
+          expect(chances.spike).toBeGreaterThan(0);
+          expect(chances.crash).toBeGreaterThan(0);
+          expect(chances.spike + chances.crash).toBeLessThan(1);
+        }
+      }
+    }
+  });
+
+  it('opens markets with spikes and crashes at those rates', () => {
+    const MARKETS = 4000;
+    // The counts come from a fixed list of seeds, so the result is the same on every run.
+    const TOLERANCE = 0.2;
+
+    /** A market that opens on the given day. */
+    const marketOn = (day: number, seed: number): GameState =>
+      day === 1
+        ? createGame({ seed })
+        : applyAction(fixedState({ day: day - 1, randomState: seed }), {
+            type: 'move',
+            districtId: 'brooklyn',
+          });
+
+    for (const day of [1, days]) {
+      for (const group of [usual, volatile]) {
+        const seen = { offered: 0, spikes: 0, crashes: 0 };
+        for (let seed = 1; seed <= MARKETS; seed += 1) {
+          const game = marketOn(day, seed);
+          for (const drug of DRUGS) {
+            if (!group.includes(drug.id) || game.market[drug.id] === undefined) continue;
+            seen.offered += 1;
+            if (game.log.includes(`A big bust dried up the ${drug.name} supply. Prices are very high.`)) {
+              seen.spikes += 1;
+            }
+            if (game.log.includes(`A large shipment of ${drug.name} just arrived. Prices are very low.`)) {
+              seen.crashes += 1;
+            }
+          }
+        }
+        const expected = priceSwingChances(group[0], day, days);
+        const spikeRate = seen.spikes / seen.offered;
+        const crashRate = seen.crashes / seen.offered;
+        expect(spikeRate).toBeGreaterThan(expected.spike * (1 - TOLERANCE));
+        expect(spikeRate).toBeLessThan(expected.spike * (1 + TOLERANCE));
+        expect(crashRate).toBeGreaterThan(expected.crash * (1 - TOLERANCE));
+        expect(crashRate).toBeLessThan(expected.crash * (1 + TOLERANCE));
+      }
+    }
+  });
 });
 
 describe('data', () => {

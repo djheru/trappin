@@ -1,5 +1,6 @@
 import { Suspense, lazy, useState } from 'react';
 import { createLocalClient } from './client/local';
+import { restartChoices } from './client/restart';
 import type { GameClient, NewGameChoices } from './client/types';
 import { CONFIG, type PublicGameState } from './engine';
 import { amplifyOutputs } from './outputs';
@@ -31,19 +32,23 @@ export function App() {
     setStage(saved ? 'game' : 'setup');
   };
 
+  /** Starts a game. Returns null on success or the reason for the refusal. */
+  const begin = async (player: GameClient, choices: NewGameChoices): Promise<string | null> => {
+    const result = await player.start(choices);
+    if (!result.ok) return result.message;
+    setGame(result.game);
+    // A new number makes a new game screen, so the old news does not stay.
+    setGameNumber((count) => count + 1);
+    setStage('game');
+    return null;
+  };
+
   const start = async (choices: NewGameChoices) => {
     if (!client) return;
     setBusy(true);
     setProblem(null);
-    const result = await client.start(choices);
+    setProblem(await begin(client, choices));
     setBusy(false);
-    if (!result.ok) {
-      setProblem(result.message);
-      return;
-    }
-    setGame(result.game);
-    setGameNumber((count) => count + 1);
-    setStage('game');
   };
 
   const leave = () => {
@@ -101,6 +106,7 @@ export function App() {
           onGame={setGame}
           onScores={() => setShowScores(true)}
           onNewGame={() => setStage('setup')}
+          onRestart={() => begin(client, restartChoices(game, client.playerName))}
           onLeave={leave}
         />
       ) : null;

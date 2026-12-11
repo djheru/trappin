@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   DRUGS,
   currentCity,
   currentDistrict,
   isAtBank,
+  policeChanceOfNextMove,
   score,
   usedSpace,
   type DrugId,
@@ -19,6 +20,7 @@ import {
   OfferWindow,
   PoliceWindow,
   ProductWindow,
+  RestartWindow,
   TradeWindow,
   TravelWindow,
   type Act,
@@ -29,7 +31,7 @@ import { Command, Cursor, Panel, money, useHotkeys } from './parts';
 type Dialog =
   | { kind: 'trade'; mode: TradeMode; drug?: DrugId }
   | { kind: 'product'; drug: DrugId }
-  | { kind: 'go' | 'travel' | 'lender' | 'bank' | 'finish' };
+  | { kind: 'go' | 'travel' | 'lender' | 'bank' | 'finish' | 'restart' };
 
 interface Message {
   id: number;
@@ -43,22 +45,53 @@ interface GameScreenProps {
   onGame: (game: PublicGameState) => void;
   onScores: () => void;
   onNewGame: () => void;
+  /** Starts the game again with the same options. Returns null on success or the reason for the refusal. */
+  onRestart: () => Promise<string | null>;
   onLeave: () => void;
 }
 
 const MESSAGES_KEPT = 40;
+/** The heat shows in red from this chance of police on the next move. */
+const HIGH_HEAT = 0.5;
 
-export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave }: GameScreenProps) {
+interface StatProps {
+  label: string;
+  /** The color class of the value. */
+  tone: string;
+  children: ReactNode;
+}
+
+/** One line of the "You" panel: the name on the left, the value on the right. */
+const Stat = ({ label, tone, children }: StatProps) => (
+  <div className="flex flex-wrap justify-between gap-x-[1ch]">
+    <dt>{label}</dt>
+    <dd className={`m-0 ml-auto ${tone}`}>{children}</dd>
+  </div>
+);
+
+export function GameScreen({
+  client,
+  game,
+  onGame,
+  onScores,
+  onNewGame,
+  onRestart,
+  onLeave,
+}: GameScreenProps) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const nextId = useRef(0);
   const [messages, setMessages] = useState<Message[]>(() =>
     game.log.map((text) => ({ id: nextId.current++, text, fresh: true })),
   );
-  const logEnd = useRef<HTMLDivElement>(null);
+  const [restartProblem, setRestartProblem] = useState<string | null>(null);
+  const news = useRef<HTMLDivElement>(null);
+  const pageEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    logEnd.current?.scrollIntoView({ block: 'nearest' });
+    // Show the newest message. Then show the panels below the news, down to the key bar.
+    if (news.current) news.current.scrollTop = news.current.scrollHeight;
+    pageEnd.current?.scrollIntoView({ block: 'nearest' });
   }, [messages]);
 
   const working = useRef(false);
@@ -83,6 +116,21 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
     }
   };
 
+  /** Starts the game again. Returns null on success or the reason for the refusal. */
+  const restart = async (): Promise<string | null> => {
+    if (working.current) return 'Wait for the last action to finish.';
+    working.current = true;
+    setBusy(true);
+    try {
+      // On success, a new game screen replaces this one.
+      return await onRestart();
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+  const restartNow = async () => setRestartProblem(await restart());
+
   const city = currentCity(game);
   const district = currentDistrict(game);
   const atBank = isAtBank(game);
@@ -104,13 +152,18 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
       l: district.services && open({ kind: 'lender' }),
       k: open({ kind: 'bank' }),
       f: open({ kind: 'finish' }),
+      r: open({ kind: 'restart' }),
       h: onScores,
     },
     free && dialog === null,
   );
-  useHotkeys({ n: onNewGame, h: onScores, q: onLeave }, !active);
+  useHotkeys(
+    { n: onNewGame, r: () => void restartNow(), h: onScores, q: onLeave },
+    !active && !busy,
+  );
 
   const carried = usedSpace(game);
+  const heat = policeChanceOfNextMove(game);
   const rows = DRUGS.filter(
     (drug) => game.market[drug.id] !== undefined || (game.inventory[drug.id] ?? 0) > 0,
   );
@@ -132,70 +185,45 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
           </span>
         </p>
 
-        <div className="grid gap-x-[2ch] sm:grid-cols-[1fr_24ch]">
-          <Panel title="Market">
-            <table className="w-full border-collapse">
-              <thead>
-                <tr className="text-left text-text">
-                  <th className="font-normal">Product</th>
-                  <th className="text-right font-normal">Price</th>
-                  <th className="w-[7ch] text-right font-normal">Have</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((drug) => {
-                  const price = game.market[drug.id];
-                  const held = game.inventory[drug.id] ?? 0;
-                  return (
-                    <tr key={drug.id}>
-                      <td colSpan={3} className="p-0">
-                        <button
-                          type="button"
-                          className="pick"
-                          disabled={!free}
-                          onClick={open({ kind: 'product', drug: drug.id })}
-                          aria-label={`${drug.name}, ${price === undefined ? 'no trade here' : money(price)}, you have ${held}`}
-                        >
-                          <span className="flex-1 text-bright">{drug.name}</span>
-                          <span className={price === undefined ? 'text-rule' : 'text-cash'}>
-                            {price === undefined ? 'no trade' : money(price)}
-                          </span>
-                          <span className="w-[6ch] text-right text-good">{held > 0 ? held : ''}</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </Panel>
-
-          <Panel title="You">
-            <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-[2ch]">
-              <dt>Cash</dt>
-              <dd className="m-0 text-right text-cash">{money(game.cash)}</dd>
-              <dt>Bank</dt>
-              <dd className="m-0 text-right text-cash">{money(game.bank)}</dd>
-              <dt>Debt</dt>
-              <dd className={`m-0 text-right ${game.debt > 0 ? 'text-danger' : 'text-good'}`}>
-                {money(game.debt)}
-              </dd>
-              <dt>Coat</dt>
-              <dd className="m-0 text-right text-bright">
-                {carried} of {game.capacity}
-              </dd>
-              <dt>Guns</dt>
-              <dd className="m-0 text-right text-bright">{game.guns}</dd>
-              <dt>Health</dt>
-              <dd className={`m-0 text-right ${game.health < 40 ? 'text-danger' : 'text-bright'}`}>
-                {game.health}
-              </dd>
-            </dl>
-          </Panel>
-        </div>
+        <Panel title="Market">
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="text-left text-text">
+                <th className="font-normal">Product</th>
+                <th className="text-right font-normal">Price</th>
+                <th className="w-[7ch] text-right font-normal">Have</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((drug) => {
+                const price = game.market[drug.id];
+                const held = game.inventory[drug.id] ?? 0;
+                return (
+                  <tr key={drug.id}>
+                    <td colSpan={3} className="p-0">
+                      <button
+                        type="button"
+                        className="pick"
+                        disabled={!free}
+                        onClick={open({ kind: 'product', drug: drug.id })}
+                        aria-label={`${drug.name}, ${price === undefined ? 'no trade here' : money(price)}, you have ${held}`}
+                      >
+                        <span className="flex-1 text-bright">{drug.name}</span>
+                        <span className={price === undefined ? 'text-rule' : 'text-cash'}>
+                          {price === undefined ? 'no trade' : money(price)}
+                        </span>
+                        <span className="w-[6ch] text-right text-good">{held > 0 ? held : ''}</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </Panel>
 
         <Panel title="News" className="flex min-h-[7.5em] flex-1 flex-col">
-          <div className="max-h-[9.5em] flex-1 overflow-y-auto" aria-live="polite">
+          <div ref={news} className="max-h-[9.5em] flex-1 overflow-y-auto" aria-live="polite">
             {messages.map((message) => (
               <p key={message.id} className={`m-0 ${message.fresh ? 'text-bright' : ''}`}>
                 {message.text}
@@ -207,8 +235,38 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
                 <Cursor />
               </p>
             )}
-            <div ref={logEnd} className="log-end" />
           </div>
+        </Panel>
+
+        {/*
+          Two groups: money and heat, then equipment. The groups are columns
+          on a narrow screen and rows on a wide screen.
+        */}
+        <Panel title="You">
+          <dl className="m-0 grid grid-flow-col grid-cols-2 grid-rows-4 gap-x-[2ch] sm:grid-flow-row sm:grid-cols-4 sm:grid-rows-none sm:gap-x-[3ch]">
+            <Stat label="Cash" tone="text-cash">
+              {money(game.cash)}
+            </Stat>
+            <Stat label="Bank" tone="text-cash">
+              {money(game.bank)}
+            </Stat>
+            <Stat label="Debt" tone={game.debt > 0 ? 'text-danger' : 'text-good'}>
+              {money(game.debt)}
+            </Stat>
+            {/* The chance that police stop the player on the next move in this city. */}
+            <Stat label="Heat" tone={heat >= HIGH_HEAT ? 'text-danger' : 'text-bright'}>
+              {Math.round(heat * 100)}%
+            </Stat>
+            <Stat label="Coat" tone="text-bright">
+              {carried} of {game.capacity}
+            </Stat>
+            <Stat label="Guns" tone="text-bright">
+              {game.guns}
+            </Stat>
+            <Stat label="Health" tone={game.health < 40 ? 'text-danger' : 'text-bright'}>
+              {game.health}
+            </Stat>
+          </dl>
         </Panel>
 
         {!active && (
@@ -219,8 +277,14 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
                 ? '. A game that ends in death does not go on the score page.'
                 : `, ${game.maxDays}-day game. It is on the score page.`}
             </p>
+            {restartProblem && (
+              <p className="m-0 mt-1 text-danger" role="alert">
+                {restartProblem}
+              </p>
+            )}
           </Panel>
         )}
+        <div ref={pageEnd} className="page-end" />
       </main>
 
       <nav className="bar key-bar" aria-label="Commands">
@@ -232,15 +296,19 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
             <Command hotkey="G" label="Go" onPress={open({ kind: 'go' })} disabled={!free} />
             <Command hotkey="T" label="Travel" onPress={open({ kind: 'travel' })} disabled={!free} />
             <Command hotkey="L" label="Lender" onPress={open({ kind: 'lender' })} disabled={!free || !district.services} />
+            {/* On a phone, the first row of keys ends here. */}
+            <span className="key-break" aria-hidden="true" />
             <Command hotkey="K" label="Bank" onPress={open({ kind: 'bank' })} disabled={!free} />
             <Command hotkey="H" label="Scores" onPress={onScores} disabled={!free} />
             <Command hotkey="F" label="Finish" onPress={open({ kind: 'finish' })} disabled={!free} />
+            <Command hotkey="R" label="Restart" onPress={open({ kind: 'restart' })} disabled={!free} />
           </>
         ) : (
           <>
-            <Command hotkey="N" label="New game" onPress={onNewGame} />
-            <Command hotkey="H" label="Scores" onPress={onScores} />
-            <Command hotkey="Q" label="Leave" onPress={onLeave} />
+            <Command hotkey="N" label="New game" onPress={onNewGame} disabled={busy} />
+            <Command hotkey="R" label={busy ? 'Working' : 'Restart'} onPress={() => void restartNow()} disabled={busy} />
+            <Command hotkey="H" label="Scores" onPress={onScores} disabled={busy} />
+            <Command hotkey="Q" label="Leave" onPress={onLeave} disabled={busy} />
           </>
         )}
       </nav>
@@ -274,6 +342,9 @@ export function GameScreen({ client, game, onGame, onScores, onNewGame, onLeave 
         ))}
       {canAsk && dialog?.kind === 'finish' && (
         <FinishWindow game={game} act={act} onClose={close} />
+      )}
+      {canAsk && dialog?.kind === 'restart' && (
+        <RestartWindow game={game} onRestart={restart} onClose={close} busy={busy} />
       )}
     </div>
   );

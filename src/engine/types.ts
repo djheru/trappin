@@ -71,6 +71,13 @@ export interface GameState {
   /** Where the game started. The bank is only in the home district. */
   homeCityId: string;
   homeDistrictId: string;
+  /**
+   * The day on which the player arrived in the current city. The chance of
+   * police grows with the number of days in the city. A game that was saved
+   * before this value existed does not have it. The next action then sets
+   * it to the current day.
+   */
+  cityArrivalDay?: number;
 
   cash: number;
   debt: number;
@@ -138,6 +145,14 @@ export type GameErrorCode =
   | 'no_gun'
   | 'limit_reached'
   | 'invalid_option';
+
+/** Chances for one product in one market. Each is from 0 to 1. */
+export interface PriceSwingChances {
+  /** The price goes far above the usual range. */
+  spike: number;
+  /** The price goes far below the usual range. */
+  crash: number;
+}
 
 export interface TravelQuote {
   miles: number;

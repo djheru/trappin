@@ -9,6 +9,7 @@ import type {
   GameErrorCode,
   GameState,
   NewGameOptions,
+  PriceSwingChances,
   PublicGameState,
   TravelQuote,
 } from './types';
@@ -77,6 +78,32 @@ export function freeSpace(state: Pick<GameState, 'inventory' | 'capacity'>): num
   return state.capacity - usedSpace(state);
 }
 
+/** Number of days since the player arrived in the current city. Zero on the day of arrival. */
+export const daysInCity = (state: Pick<GameState, 'day' | 'cityArrivalDay'>): number =>
+  state.day - (state.cityArrivalDay ?? state.day);
+
+/**
+ * The chance that police stop the player on arrival in a district, for a
+ * player who arrives in the given state. The chance grows with the days in
+ * the city and with the load in the coat.
+ */
+export const policeChance = (
+  state: Pick<GameState, 'day' | 'cityArrivalDay' | 'inventory' | 'capacity'>,
+): number => {
+  const heat =
+    Math.min(1, daysInCity(state) / CONFIG.policeDaysToFullHeat) ** CONFIG.policeHeatCurve;
+  const chanceFromDays =
+    CONFIG.policeChanceOnArrivalInCity +
+    (CONFIG.policeChanceAtFullHeat - CONFIG.policeChanceOnArrivalInCity) * heat;
+  const load = state.capacity > 0 ? usedSpace(state) / state.capacity : 0;
+  return Math.min(1, chanceFromDays + CONFIG.policeChanceAddedWhenFullyLoaded * load);
+};
+
+/** The chance of police if the player now moves to a different district of this city. */
+export const policeChanceOfNextMove = (
+  state: Pick<GameState, 'day' | 'cityArrivalDay' | 'inventory' | 'capacity'>,
+): number => policeChance({ ...state, day: state.day + 1 });
+
 /** Final score. Unsold stock is worth nothing. */
 export function score(state: Pick<GameState, 'cash' | 'bank' | 'debt'>): number {
   return state.cash + state.bank - state.debt;
@@ -134,6 +161,7 @@ export function createGame(options: NewGameOptions): GameState {
     districtId: city.districts[0].id,
     homeCityId: city.id,
     homeDistrictId: city.districts[0].id,
+    cityArrivalDay: 1,
     cash: CONFIG.startingCash,
     debt: CONFIG.startingDebt,
     bank: 0,
@@ -170,6 +198,8 @@ export function applyAction(state: GameState, action: Action): GameState {
 
   const draft = structuredClone(state);
   draft.log = [];
+  // A game that was saved before the engine counted the days in a city.
+  draft.cityArrivalDay ??= draft.day;
   const roller = new Roller(draft);
 
   if (draft.pending?.kind === 'police') {
@@ -378,7 +408,7 @@ function move(draft: GameState, roller: Roller, districtId: string): void {
   advanceDays(draft, 1);
   draft.districtId = district.id;
   draft.log.push(`Day ${draft.day} of ${draft.maxDays}. You are in ${district.name}, ${city.name}.`);
-  arrive(draft, roller, CONFIG.policeChanceLocalMove);
+  arrive(draft, roller);
 }
 
 function travel(draft: GameState, roller: Roller, cityId: string): void {
@@ -396,11 +426,13 @@ function travel(draft: GameState, roller: Roller, cityId: string): void {
   advanceDays(draft, quote.days);
   draft.cityId = destination.id;
   draft.districtId = destination.districts[0].id;
+  // The police in the new city do not know the player yet.
+  draft.cityArrivalDay = draft.day;
   draft.log.push(
     `Day ${draft.day} of ${draft.maxDays}. You paid $${quote.fare} and went ${quote.miles} miles ` +
       `to ${destination.districts[0].name}, ${destination.name}.`,
   );
-  arrive(draft, roller, CONFIG.policeChanceCityTravel);
+  arrive(draft, roller);
 }
 
 function advanceDays(draft: GameState, days: number): void {
@@ -415,12 +447,10 @@ function advanceDays(draft: GameState, days: number): void {
   }
 }
 
-function arrive(draft: GameState, roller: Roller, policeChanceBase: number): void {
+function arrive(draft: GameState, roller: Roller): void {
   generateMarket(draft, roller);
 
-  const load = draft.capacity > 0 ? usedSpace(draft) / draft.capacity : 0;
-  const policeChance = policeChanceBase + CONFIG.policeChanceAddedWhenFullyLoaded * load;
-  if (roller.chance(policeChance)) {
+  if (roller.chance(policeChance(draft))) {
     const mostOfficers = Math.min(CONFIG.maximumOfficers, 1 + Math.floor(draft.day / 5));
     const officers = roller.whole(1, mostOfficers);
     draft.pending = { kind: 'police', officers, officersAtStart: officers };
@@ -437,6 +467,35 @@ function arrive(draft: GameState, roller: Roller, policeChanceBase: number): voi
 
 // --- Market ----------------------------------------------------------------
 
+const VOLATILE_PRODUCTS: ReadonlySet<DrugId> = new Set<DrugId>(CONFIG.volatileProducts);
+
+/**
+ * How many times more likely a crash is on the given day than late in the game.
+ * The result is the full multiplier on day 1. It decreases in a straight line
+ * to 1 at the end of the early period.
+ */
+const earlyCrashMultiplier = (day: number, maxDays: number): number => {
+  const gameFraction = (day - 1) / (maxDays - 1);
+  const earlyPeriodLeft = Math.max(0, 1 - gameFraction / CONFIG.earlyCrashPeriodFraction);
+  return 1 + (CONFIG.crashChanceMultiplierOnDayOne - 1) * earlyPeriodLeft;
+};
+
+/**
+ * The chance of a price spike and of a price crash for one product, in a
+ * market that opens on the given day.
+ */
+export const priceSwingChances = (
+  drugId: DrugId,
+  day: number,
+  maxDays: number,
+): PriceSwingChances => {
+  const productMultiplier = VOLATILE_PRODUCTS.has(drugId) ? CONFIG.volatileChanceMultiplier : 1;
+  return {
+    spike: CONFIG.chancePriceSpike * productMultiplier,
+    crash: CONFIG.chancePriceCrash * productMultiplier * earlyCrashMultiplier(day, maxDays),
+  };
+};
+
 function generateMarket(draft: GameState, roller: Roller): void {
   const city = currentCity(draft);
   const available = DRUGS.filter(() => roller.chance(CONFIG.chanceProductIsAvailable));
@@ -450,11 +509,12 @@ function generateMarket(draft: GameState, roller: Roller): void {
     if (!available.includes(drug)) continue;
     let price =
       roller.whole(drug.minimumPrice, drug.maximumPrice) * (city.priceModifiers[drug.id] ?? 1);
+    const chances = priceSwingChances(drug.id, draft.day, draft.maxDays);
     const swing = roller.next();
-    if (swing < CONFIG.chancePriceSpike) {
+    if (swing < chances.spike) {
       price *= roller.whole(CONFIG.priceSwingMinimum, CONFIG.priceSwingMaximum);
       draft.log.push(`A big bust dried up the ${drug.name} supply. Prices are very high.`);
-    } else if (swing < CONFIG.chancePriceSpike + CONFIG.chancePriceCrash) {
+    } else if (swing < chances.spike + chances.crash) {
       price /= roller.whole(CONFIG.priceSwingMinimum, CONFIG.priceSwingMaximum);
       draft.log.push(`A large shipment of ${drug.name} just arrived. Prices are very low.`);
     }

@@ -404,3 +404,29 @@ export function FinishWindow({ game, act, onClose }: DialogProps) {
     </Window>
   );
 }
+
+interface RestartWindowProps extends Omit<DialogProps, 'act'> {
+  /** Starts the game again. Returns null on success or the reason for the refusal. */
+  onRestart: () => Promise<string | null>;
+  busy: boolean;
+}
+
+export const RestartWindow = ({ game, onRestart, onClose, busy }: RestartWindowProps) => {
+  const [problem, setProblem] = useState<string | null>(null);
+  // On success, a new game screen replaces this window.
+  const restart = async () => setProblem(await onRestart());
+  useHotkeys({ y: !busy && (() => void restart()), n: onClose });
+  return (
+    <Window title="Restart the game?" onClose={onClose}>
+      <p className="m-0 mb-2">
+        This game stops and gets no score. A new {game.maxDays}-day game starts on day 1 in{' '}
+        {bankLocation(game)}, with new prices.
+      </p>
+      <div className="flex flex-wrap gap-x-2">
+        <Command hotkey="Y" label={busy ? 'Working' : 'Yes, restart'} onPress={() => void restart()} disabled={busy} />
+        <Command hotkey="N" label="No, keep playing" onPress={onClose} />
+      </div>
+      {problem && <p className="m-0 mt-2 text-cash" role="alert">{problem}</p>}
+    </Window>
+  );
+};

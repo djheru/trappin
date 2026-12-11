@@ -19,6 +19,7 @@ import {
   freeSpace,
   isAtBank,
   isDrugId,
+  policeChanceOfNextMove,
   rankScores,
   score,
   toScoreEntry,
@@ -48,7 +49,8 @@ function show(game: GameState): void {
   );
   console.log(
     `Cash ${money(game.cash)} | Debt ${money(game.debt)} | Bank ${money(game.bank)} | ` +
-      `Space ${freeSpace(game)}/${game.capacity} | Guns ${game.guns} | Health ${game.health}`,
+      `Space ${freeSpace(game)}/${game.capacity} | Guns ${game.guns} | Health ${game.health} | ` +
+      `Heat ${Math.round(policeChanceOfNextMove(game) * 100)}%`,
   );
   if (game.status !== 'active') return;
 

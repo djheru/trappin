@@ -10,7 +10,7 @@ when the game ends.
 ```
 npm install
 npm run dev       # the game in a browser, guest play
-npm test          # 41 engine tests
+npm test          # engine, guest client, and server tests
 npm run play      # terminal version
 ```
 
@@ -50,6 +50,16 @@ the accounts yourself.
 - Your coat holds 100 units. A tailor sometimes offers a larger coat.
 - On arrival, one of these can occur: a price spike or crash, a mugging,
   found stock, a coat offer, a gun offer, or a police encounter.
+- A spike multiplies a price by 3 to 6. A crash divides it by 3 to 6.
+  Cocaine, acid, and weed get spikes and crashes two times as often as the
+  other products.
+- A crash is two times as likely on day 1. The added chance decreases each
+  day and is gone at the middle of the game.
+- The police learn your face. On the day you arrive in a city, the chance of
+  police on a move is 5 percent. It grows slowly in the first week and then
+  quickly. After 14 days in the same city, police stop you on every move.
+  Travel to a different city starts the count again. A full coat adds
+  10 percent. "Heat" on the game screen shows the chance for your next move.
 - With police, you can run, fight (you need a gun), or surrender (you lose
   all stock and 20 percent of your cash).
 - If your health goes to zero, the game is over.
@@ -64,9 +74,14 @@ the accounts yourself.
 | S | Sell | K | Bank |
 | D | Dump | H | Scores |
 | G | Go to a district | F | Finish the game |
-| T | Travel to a city | Esc | Close a window |
+| T | Travel to a city | R | Restart the game |
+| Esc | Close a window | | |
 
 Number keys pick a row in a list. Every command also works with a tap or a click.
+
+Restart stops the game in progress, without a score, and starts a new game
+on day 1 with the same length and the same home city. The prices are new.
+After a game is over, Restart does the same without a question.
 
 ## Design
 

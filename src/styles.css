@@ -107,24 +107,33 @@
     padding: 0.1em 1ch;
   }
 
-  /* The key bar at the bottom of a screen. It stays in view above the bottom space. */
+  /*
+    The key bar at the bottom of a screen. It stays in view above the bottom
+    space. The keys touch each other. The game screen has ten keys, and they
+    fit in one row of 80 columns only without space between them.
+  */
   .key-bar {
     position: sticky;
     bottom: var(--edge-bottom);
     display: flex;
     flex-wrap: wrap;
-    column-gap: 1ch;
     /* Covers text that scrolls through the space under the bar. */
     box-shadow: 0 var(--edge-bottom) 0 var(--color-ink);
   }
 
   /*
-    The end of the news list. The page scrolls to show it after each action.
-    The key bar covers the bottom of the view. This margin is taller than the
-    key bar, so the newest message stops above the bar and not behind it.
+    The end of the panels on the game screen. The page scrolls to show it
+    after each action. The key bar covers the bottom of the view. This margin
+    is taller than the key bar, so the last panel stops above the bar and not
+    behind it.
   */
-  .log-end {
-    scroll-margin-bottom: calc(3 * var(--tap) + var(--edge-bottom) + 2em);
+  .page-end {
+    scroll-margin-bottom: calc(3 * var(--tap) + var(--edge-bottom) + 1em);
+  }
+
+  /* The end of a row of keys in a key bar. It has an effect only on a phone. */
+  .key-break {
+    display: none;
   }
 
   .panel {
@@ -294,10 +303,19 @@
       padding-block: calc((var(--tap) - var(--line) * 1em) / 2);
     }
 
-    /* The keys touch each other, so nine keys fit in two rows on a small phone. */
     .key-bar {
-      column-gap: 0;
       padding-inline: 0.25ch;
+    }
+
+    /*
+      Each key has less space at its sides, so the ten keys of the game screen
+      fit in two rows on a phone. The keys of a row share the space that is
+      left, which makes each target as wide as possible.
+    */
+    .key-bar > .command {
+      flex: 1 1 auto;
+      justify-content: center;
+      padding-inline: 0.4ch;
     }
 
     .pick {
@@ -306,6 +324,20 @@
 
     .field {
       padding-block: calc((var(--tap) - var(--line) * 1em) / 2);
+    }
+  }
+
+  /*
+    On a phone, the ten keys of the game screen are always six keys, then four.
+    Without this, a wide phone puts seven narrow keys in the first row.
+    A narrower screen does not have space for six keys in a row. A wider
+    screen has space for all the keys in one row.
+  */
+  @media (pointer: coarse) and (min-width: 22.5em) and (max-width: 43em) {
+    .key-break {
+      display: block;
+      flex-basis: 100%;
+      height: 0;
     }
   }
 }
